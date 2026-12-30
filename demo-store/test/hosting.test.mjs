@@ -81,3 +81,17 @@ test('form-bearing documents preserve only origin referrers while non-form asset
  for(const badOrigin of ['null','https://evil.invalid']){const r=await w.fetch(loginRequest({username:'tester',code},{origin:badOrigin,'sec-fetch-site':'same-origin'}),e);assert.equal(r.status,403);assert.equal(r.headers.get('set-cookie'),null);
  const out=await w.fetch(new Request(origin+'/_access/logout',{method:'POST',headers:{origin:badOrigin,cookie:token,'Content-Type':'application/x-www-form-urlencoded','sec-fetch-site':'same-origin'},body:'confirm=1'}),e);assert.equal(out.status,403);assert.equal(out.headers.get('set-cookie'),null);}
 });
+
+test('exact dashboard project URL spellings and Data REST API base all dispatch to only the canonical RPC',async()=>{
+ const dashboardKey='sb_secret_'+'a'.repeat(22)+'_'+'b'.repeat(8);assert.equal(dashboardKey.length,41);
+ let calls=0;const w=createHosted(async(url,opts)=>{calls++;assert.equal(url,'https://fixture.supabase.co/rest/v1/rpc/demo_dispatch');assert.equal(opts.redirect,'error');assert.deepEqual(opts.headers,{apikey:dashboardKey,'Content-Type':'application/json'});return new Response('{"cart":[],"orders":[]}');});
+ const token=await login(w);for(const base of ['https://fixture.supabase.co','https://fixture.supabase.co/','https://fixture.supabase.co/rest/v1','https://fixture.supabase.co/rest/v1/']){
+   const r=await w.fetch(new Request(origin+'/api/state',{headers:{cookie:token}}),{...env,SUPABASE_URL:base,SUPABASE_SERVER_KEY:dashboardKey});assert.equal(r.status,200,base);assert.equal((await r.json()).products.length,6);
+ }assert.equal(calls,4);
+});
+test('dashboard base normalization rejects foreign hosts, arbitrary paths, credentials, ports and noncanonical spellings before RPC',async()=>{
+ let calls=0;const w=createHosted(async()=>{calls++;throw Error('must not call');});const token=await login(w);
+ for(const base of [undefined,null,{},'http://fixture.supabase.co','https://fixture.supabase.co.evil.invalid','https://evil.invalid/https://fixture.supabase.co','https://fixture.supabase.co@evil.invalid','https://user@fixture.supabase.co','https://fixture.supabase.co:443','https://fixture.supabase.co?x=1','https://fixture.supabase.co#fragment','https://fixture.supabase.co/rest/v1?x=1','https://fixture.supabase.co/rest/v1#fragment','https://fixture.supabase.co/rest/v1/rpc/other','https://fixture.supabase.co/rest/v1/../v1','https://fixture.supabase.co/rest/%76%31','https://fixture.supabase.co//','https://fixture.supabase.co/rest/v1//','https://fixture.supabase.co\n',' https://fixture.supabase.co','https://fixture.supabase.co/ ']){
+   const r=await w.fetch(new Request(origin+'/api/state',{headers:{cookie:token}}),{...env,SUPABASE_URL:base});assert.equal(r.status,503,JSON.stringify(base));assert.equal(r.headers.get('set-cookie'),null);assert.equal(await r.text(),'{"error":"Private demo backend not configured."}');
+ }assert.equal(calls,0);
+});
