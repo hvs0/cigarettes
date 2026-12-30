@@ -1,0 +1,24 @@
+name: Studio Store demo checks
+on:
+  pull_request:
+    paths: ['demo-store/**', '.github/workflows/demo-store.yml']
+  push:
+    branches: ['demo-store-foundation']
+    paths: ['demo-store/**', '.github/workflows/demo-store.yml']
+permissions:
+  contents: read
+jobs:
+  local-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: demo-store
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+      - run: node --check public/app.mjs && node --check public/sw.mjs && node --check worker.mjs

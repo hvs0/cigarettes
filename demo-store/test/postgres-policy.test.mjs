@@ -1,0 +1,2 @@
+import test from 'node:test';import {readFileSync} from 'node:fs';import {PGlite} from '@electric-sql/pglite';
+test('real in-memory PostgreSQL engine migration and rollback-only policy/session/price tests',async()=>{const db=new PGlite();try{await db.exec('create role anon; create role authenticated; create role service_role;');await db.exec(readFileSync(new URL('../supabase/001_demo.sql',import.meta.url),'utf8'));await db.exec(readFileSync(new URL('../supabase/002_policy_test.sql',import.meta.url),'utf8'));}finally{await db.close();}});
