@@ -1,0 +1,10 @@
+// Hosted adapter. No external payment, fulfillment, customer account or tracking provider.
+import {createApi} from './lib/api.mjs';
+import {error,catalog} from './lib/catalog.mjs';
+const staticHeaders={'Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'",'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer'};
+export default {async fetch(req,env){
+ const url=new URL(req.url);if(!url.pathname.startsWith('/api/')){const response=await env.ASSETS.fetch(req),h=new Headers(response.headers);for(const [k,v] of Object.entries(staticHeaders))h.set(k,v);return new Response(response.body,{status:response.status,headers:h});}
+ const remote=env.SUPABASE_URL,secret=env.SUPABASE_SERVER_KEY;if(typeof remote!=='string'||!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(remote)||typeof secret!=='string'||secret.length<40)return new Response('{"error":"Demo backend not configured."}',{status:503,headers:{'Content-Type':'application/json','Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}});
+ const dispatch=async(action,key,payload)=>{const reply=await fetch(remote+'/rest/v1/rpc/demo_dispatch',{method:'POST',headers:{apikey:secret,Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_session:key,p_payload:payload}),signal:AbortSignal.timeout(7000)});if(!reply.ok){const detail=await reply.json().catch(()=>({}));const expected={D400:400,D401:401,D404:404,D409:409,D429:429};const code=expected[detail?.message];if(code)throw error(code,{400:'Invalid demo action.',401:'Demo session expired. Reload.',404:'Demo order not found.',409:'Your demo bag is empty.',429:'Demo limit reached.'}[code]);throw error(503,'Demo backend unavailable.');}const result=await reply.json();if(!result||!Array.isArray(result.cart)||!Array.isArray(result.orders))throw error(503,'Demo backend invalid.');return {...result,products:catalog};};
+ return createApi({dispatch,secure:true})(req);
+}};
