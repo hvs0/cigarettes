@@ -1,12 +1,12 @@
 {
-  "name": "Studio Fashion Demo",
-  "short_name": "Studio",
+  "name": "Ciggerates Fashion Demo",
+  "short_name": "Ciggerates",
   "description": "Synthetic fashion portfolio shopping demonstration; no real purchases.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f7f4ef",
-  "theme_color": "#68536e",
+  "background_color": "#ffffff",
+  "theme_color": "#088178",
   "icons": [
     {
       "src": "/icon-192.png",
