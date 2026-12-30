@@ -1,7 +1,7 @@
 {
-  "name": "Studio Store Demo",
+  "name": "Studio Fashion Demo",
   "short_name": "Studio",
-  "description": "Synthetic portfolio shopping demonstration; no real purchases.",
+  "description": "Synthetic fashion portfolio shopping demonstration; no real purchases.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

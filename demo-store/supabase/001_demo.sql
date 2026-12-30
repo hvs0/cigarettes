@@ -4,7 +4,9 @@ create schema if not exists demo_store;
 revoke all on schema demo_store from public, anon, authenticated;
 create table if not exists demo_store.sessions (session_key text primary key check(session_key ~ '^[a-f0-9]{64}$'), expires_at timestamptz not null);
 create table if not exists demo_store.products(id text primary key, name text not null, price bigint not null check(price between 0 and 1000000));
-insert into demo_store.products(id,name,price) values ('paper-01','Daily Notes',34900),('cup-01','Morning Ceramic',54900),('bag-01','Everyday Canvas',69900),('bottle-01','Trail Bottle',89900),('desk-01','The Desk Tray',44900),('lamp-01','Soft Glow',129900) on conflict(id) do nothing;
+-- Refuse to mix catalogue generations; use a fresh isolated demo project.
+do $$begin if exists(select 1 from demo_store.products where id not in ('tee-01','shirt-01','tote-01','denim-01','cap-01','jacket-01')) then raise exception 'Use a fresh fashion demo database; existing catalogue preserved'; end if; end$$;
+insert into demo_store.products(id,name,price) values ('tee-01','Essential Cotton Tee',34900),('shirt-01','Floral Resort Shirt',54900),('tote-01','Everyday Canvas Tote',69900),('denim-01','Straight-Leg Denim',89900),('cap-01','Weekend Cap',44900),('jacket-01','Studio Layer Jacket',129900) on conflict(id) do nothing;
 create table if not exists demo_store.carts(session_key text not null references demo_store.sessions on delete cascade, product_id text not null references demo_store.products, quantity integer not null check(quantity between 1 and 10),primary key(session_key,product_id));
 create table if not exists demo_store.orders(id uuid primary key default gen_random_uuid(),session_key text not null references demo_store.sessions on delete cascade, request_id text not null check(request_id ~ '^[a-zA-Z0-9_-]{16,80}$'),status integer not null check(status between 0 and 3),total bigint not null check(total>=0),created_at timestamptz not null default now(),updated_at timestamptz not null default now(),unique(session_key,request_id));
 create table if not exists demo_store.order_items(order_id uuid not null references demo_store.orders on delete cascade,product_id text not null references demo_store.products,name text not null,price bigint not null,quantity integer not null check(quantity between 1 and 10),primary key(order_id,product_id));
@@ -36,7 +38,7 @@ begin
   elsif p_action='cart' then
     if not (p_payload ?& array['productId','quantity']) or (select count(*) from jsonb_object_keys(p_payload))<>2 or jsonb_typeof(p_payload->'quantity')<>'number' or (p_payload->>'quantity') !~ '^(0|[1-9]|10)$' then raise exception 'D400'; end if;
     v_product:=p_payload->>'productId';v_quantity:=(p_payload->>'quantity')::integer;
-    if v_product is null or v_product not in ('paper-01','cup-01','bag-01','bottle-01','desk-01','lamp-01') then raise exception 'D400'; end if;
+    if v_product is null or v_product not in ('tee-01','shirt-01','tote-01','denim-01','cap-01','jacket-01') then raise exception 'D400'; end if;
     if v_quantity=0 then delete from demo_store.carts where session_key=p_session and product_id=v_product;
     else insert into demo_store.carts values(p_session,v_product,v_quantity) on conflict(session_key,product_id) do update set quantity=excluded.quantity; end if;
   elsif p_action='order' then

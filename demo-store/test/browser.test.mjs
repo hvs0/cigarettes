@@ -19,9 +19,13 @@ test('Chromium real local application: catalogue, dark mode, persistent cart, de
   async function capture(name){if(!captureDir)return;await sleep(180);const pic=await send('Page.captureScreenshot',{format:'png',fromSurface:true});writeFileSync(join(captureDir,String(++frame).padStart(2,'0')+'-'+name+'.png'),Buffer.from(pic.data,'base64'));}
   const viewport=async(width,height,mobile=false)=>send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile,screenWidth:width,screenHeight:height});
   await viewport(1280,900);await send('Page.navigate',{url:origin});await waitPage('document.querySelectorAll("#products .card").length===6','Catalog missing');assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'));await capture('catalog');await evaluate('document.querySelector("#collection").scrollIntoView({block:"start"})');await capture('collection');
+  await evaluate('[...document.querySelectorAll("#filters button")].find(b=>b.textContent==="T-Shirts").click()');
+  assert.equal(await evaluate('document.querySelectorAll("#products .card").length'),1);
+  assert.match(await evaluate('document.querySelector("#products").textContent'),/Essential Cotton Tee/);
+  await evaluate('[...document.querySelectorAll("#filters button")].find(b=>b.textContent==="All").click()');
   await act('#theme');assert.equal(await evaluate('document.documentElement.dataset.theme'),'dark');await capture('dark');
   await act('[aria-label="Switch to light mode"]');
-  await act('[aria-label="Add Daily Notes to bag"]');await waitPage('document.querySelector("#bagCount").textContent==="1"','Cart not updated');await act('[aria-label="Add Morning Ceramic to bag"]');await waitPage('document.querySelector("#bagCount").textContent==="2"','Second item missing');
+  await act('[aria-label="Add Essential Cotton Tee to bag"]');await waitPage('document.querySelector("#bagCount").textContent==="1"','Cart not updated');await act('[aria-label="Add Floral Resort Shirt to bag"]');await waitPage('document.querySelector("#bagCount").textContent==="2"','Second item missing');
   await act('nav [data-view="cart"]');assert.match(await evaluate('document.querySelector("#total").textContent'),/898/);await capture('bag');
   await send('Page.reload');await waitPage('document.querySelector("#bagCount").textContent==="2"&&!document.querySelector("#cart").hidden','Bag not persisted');
   await act('#placeOrder');await waitPage('!document.querySelector("#orders").hidden&&document.querySelector(".tracking li[aria-current=step]")?.textContent==="Confirmed"','Order not placed');assert.equal(await evaluate('document.querySelector("#bagCount").textContent'),'0');await capture('confirmed');

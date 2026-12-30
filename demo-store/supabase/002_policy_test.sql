@@ -9,7 +9,7 @@ end$$;
 set local role service_role;
 do $$declare a text:=repeat('a',64);b text:=repeat('b',64);x jsonb;y jsonb;order_id text;begin
  perform public.demo_dispatch('state',a,'{}');perform public.demo_dispatch('state',b,'{}');
- perform public.demo_dispatch('cart',a,'{"productId":"paper-01","quantity":2}');
+ perform public.demo_dispatch('cart',a,'{"productId":"tee-01","quantity":2}');
  y:=public.demo_dispatch('state',b,'{}');if jsonb_array_length(y->'cart')<>0 then raise exception 'Cross-session cart';end if;
  x:=public.demo_dispatch('order',a,'{"requestId":"test-order-000001"}');if x->'orders'->0->>'total'<>'69800' or jsonb_array_length(x->'cart')<>0 then raise exception 'Incorrect order';end if;
  order_id:=x->'orders'->0->>'id';
