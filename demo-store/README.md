@@ -21,3 +21,7 @@ No cloud service, database, DNS, paid resource or deployment has been created he
 Official setup: [Cloudflare static assets](https://developers.cloudflare.com/workers/static-assets/), [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/), [Supabase database functions](https://supabase.com/docs/guides/database/functions), [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security).
 ## Tests and limitations
 `npm test` executes genuine local SQLite API tests for order price/atomic snapshot/idempotency, account-session isolation, invalid or foreign requests and tracking, plus hosted configuration/PWA tests. The rollback-only PostgreSQL policy regression runs in pinned PGlite (an in-memory PostgreSQL WASM engine). Hosted Supabase deployment still requires owner setup and verification; do not claim production certification until checked in the intended isolated environment. No external services, credentials, real users, payments or deliveries are exercised. No real-world compliance claim.
+
+## Demonstration materials
+- [Studio Store Project Demo (.pptx)](docs/Studio-Store-Project-Demo.pptx): seven editable slides with actual local test screenshots, architecture, setup, and scope.
+- [Silent screenshot walkthrough (.mp4)](docs/Studio-Store-Silent-Walkthrough.mp4): 25-second sequence of ten actual captured application states; not continuous live footage. No audio or real customer/transaction data.
