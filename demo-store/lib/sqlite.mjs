@@ -9,11 +9,18 @@ export function createSqlite(path=':memory:',{now=()=>Date.now()}={}){
  CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,session TEXT REFERENCES sessions(key) ON DELETE CASCADE,request TEXT NOT NULL,status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 3),total INTEGER NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,UNIQUE(session,request));
  CREATE TABLE IF NOT EXISTS items(order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,product TEXT REFERENCES products(id),name TEXT NOT NULL,price INTEGER NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 10),PRIMARY KEY(order_id,product));`);
  const q=(sql,...args)=>db.prepare(sql).all(...args),one=(sql,...args)=>db.prepare(sql).get(...args),run=(sql,...args)=>db.prepare(sql).run(...args);
- for(const p of catalog)run('INSERT OR IGNORE INTO products VALUES(?,?,?)',p.id,p.name,p.price);
+ const catalogMatches=(complete=false)=>{const rows=q('SELECT id,name,price FROM products');return (!complete||rows.length===catalog.length)&&rows.every(x=>catalog.some(p=>p.id===x.id&&p.name===x.name&&p.price===x.price));};
+ try{db.exec('BEGIN IMMEDIATE');
+  if(!catalogMatches())throw Error('Use a fresh fashion demo database; existing catalogue preserved.');
+  for(const p of catalog)run('INSERT OR IGNORE INTO products VALUES(?,?,?)',p.id,p.name,p.price);
+  if(!catalogMatches(true))throw Error('Fashion catalogue seed mismatch.');
+  db.exec('COMMIT');
+ }catch(e){db.exec('ROLLBACK');db.close();throw e;}
  const snapshot=key=>({products:catalog,cart:q('SELECT product productId,quantity FROM carts WHERE session=? ORDER BY product',key),orders:q('SELECT id,status,total,created,updated FROM orders WHERE session=? ORDER BY created DESC,id DESC',key).map(x=>({...x,status:statuses[x.status],items:q('SELECT product productId,name,price,quantity FROM items WHERE order_id=? ORDER BY product',x.id)}))});
  function dispatch(action,key,payload){
   const timestamp=now();db.exec('BEGIN IMMEDIATE');
   try{
+   if(!catalogMatches(true))throw error(503,'Demo catalogue unavailable.');
    run('DELETE FROM sessions WHERE expires<=?',timestamp);
    const existing=one('SELECT key FROM sessions WHERE key=?',key);if(!existing){if(action!=='state')throw error(401,'Demo session expired. Reload.');if(one('SELECT count(*) n FROM sessions').n>=5000)throw error(429,'Demo capacity reached.');run('INSERT INTO sessions VALUES(?,?)',key,timestamp+86400000);}
    if(action==='cart'){if(payload.quantity===0)run('DELETE FROM carts WHERE session=? AND product=?',key,payload.productId);else run('INSERT INTO carts VALUES(?,?,?) ON CONFLICT(session,product) DO UPDATE SET quantity=excluded.quantity',key,payload.productId,payload.quantity);}

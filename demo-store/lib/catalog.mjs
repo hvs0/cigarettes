@@ -1,11 +1,11 @@
-// Synthetic non-tobacco portfolio catalogue. Amounts are integer paise; never payments.
+// Synthetic fashion portfolio catalogue. Amounts are integer paise; never payments.
 export const catalog=Object.freeze([
-{id:'paper-01',name:'Daily Notes',category:'Stationery',description:'A simple A5 notebook for everyday ideas.',price:34900,art:'notebook',color:'rose'},
-{id:'cup-01',name:'Morning Ceramic',category:'Home',description:'A matte ceramic mug with a generous handle.',price:54900,art:'mug',color:'sand'},
-{id:'bag-01',name:'Everyday Canvas',category:'Accessories',description:'A reusable canvas tote for daily essentials.',price:69900,art:'tote',color:'lavender'},
-{id:'bottle-01',name:'Trail Bottle',category:'Accessories',description:'A lightweight reusable water bottle.',price:89900,art:'bottle',color:'blue'},
-{id:'desk-01',name:'The Desk Tray',category:'Home',description:'A tidy place for pens, keys and small essentials.',price:44900,art:'tray',color:'sand'},
-{id:'lamp-01',name:'Soft Glow',category:'Home',description:'A compact decorative desk lamp.',price:129900,art:'lamp',color:'rose'}
+{"id":"tee-01","name":"Essential Cotton Tee","category":"T-Shirts","description":"A relaxed cotton crew-neck, sample size M.","price":34900,"art":"tee","color":"rose"},
+{"id":"shirt-01","name":"Floral Resort Shirt","category":"Shirts","description":"A printed resort-style shirt, sample size M.","price":54900,"art":"shirt","color":"sand"},
+{"id":"tote-01","name":"Everyday Canvas Tote","category":"Accessories","description":"A structured canvas tote with an easy shoulder strap.","price":69900,"art":"tote","color":"lavender"},
+{"id":"denim-01","name":"Straight-Leg Denim","category":"Bottoms","description":"A classic straight silhouette, sample waist 30.","price":89900,"art":"denim","color":"blue"},
+{"id":"cap-01","name":"Weekend Cap","category":"Accessories","description":"An adjustable six-panel cap in a neutral colour.","price":44900,"art":"cap","color":"sand"},
+{"id":"jacket-01","name":"Studio Layer Jacket","category":"Outerwear","description":"A light statement layer, sample size M.","price":129900,"art":"jacket","color":"rose"}
 ].map(Object.freeze));
 export const statuses=['confirmed','packed','in_transit','delivered'];
 export const error=(status,message)=>Object.assign(new Error(message),{status});
