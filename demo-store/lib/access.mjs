@@ -15,10 +15,10 @@ function page(message='',status=200,extra={}){
  '<form method="post" action="/_access/login"><label for="username">Username</label><input id="username" name="username" type="text" autocomplete="username" required maxlength="32"><label for="code">Access code</label><input id="code" name="code" type="password" autocomplete="current-password" required maxlength="128"><button type="submit">Enter Studio</button></form><p class="fine">Invite-only demonstration. No customer accounts, real purchases, payments or deliveries.</p></section></main></body></html>';
  return new Response(doc,{status,headers:{...htmlHeaders,...extra}});
 }
-async function sign(code,origin,payload){
+async function sign(code,origin,payload,purpose='private-access'){
  const key=await crypto.subtle.importKey('raw',encoder.encode(code),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  // Host and format context prevent reuse for another purpose or origin.
- return new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode('studio-fashion/private-access/v1\0'+origin+'\0'+payload)));
+ return new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode('studio-fashion/'+purpose+'/v1\0'+origin+'\0'+payload)));
 }
 async function equal(a,b){
  const [x,y]=await Promise.all([crypto.subtle.digest('SHA-256',encoder.encode(a)),crypto.subtle.digest('SHA-256',encoder.encode(b))]);
@@ -29,7 +29,11 @@ async function valid(req,access,now){
  const value=cookieValue(req);if(!value||!/^v1\.[0-9]{1,12}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(value))return false;
  const [version,expiry,nonce,sig]=value.split('.'),seconds=Math.floor(now()/1000),exp=Number(expiry);
  if(!Number.isSafeInteger(exp)||exp<=seconds||exp>seconds+TTL)return false;
- return equal(sig,hex(await sign(access,new URL(req.url).origin,[version,expiry,nonce].join('.'))));
+ const payload=[version,expiry,nonce].join('.');
+ if(!await equal(sig,hex(await sign(access,new URL(req.url).origin,payload))))return null;
+ // Distinct HMAC domain for the hosted demo session. Never accept a separate demo
+ // cookie as an authority to change session identity across verified access logins.
+ return {sessionToken:hex(await sign(access,new URL(req.url).origin,payload,'demo-session'))};
 }
 async function createCookie(access,origin,now){
  const payload='v1.'+(Math.floor(now()/1000)+TTL)+'.'+random();
@@ -73,7 +77,7 @@ export function createAccessGate({now=Date.now}={}){
     if(!await equal('tester:'+access,username+':'+candidate))return page('Unable to sign in. Check your tester credentials.',401);
     return redirect([await createCookie(access,url.origin,now),clearCookie('__Host-demo_store_session')]);
    }
-   if(await valid(req,access,now))return null;
+   const identity=await valid(req,access,now);if(identity)return identity;
    if((req.method==='GET'||req.method==='HEAD')&&!url.search&&(path==='/'||path==='/index.html'||path==='/_access')){
     const response=page();return req.method==='HEAD'?new Response(null,{status:response.status,headers:response.headers}):response;
    }

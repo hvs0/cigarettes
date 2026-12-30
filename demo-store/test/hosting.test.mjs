@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import worker,{createHosted} from '../worker.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import worker,{createHosted} from '../worker.mjs';import {createSqlite} from '../lib/sqlite.mjs';
 test('hosted adapter fails closed when secrets are missing, never calls outside provider',async()=>{const result=await worker.fetch(new Request('https://demo.workers.dev/api/state'),{});assert.equal(result.status,503);assert.match(result.headers.get('cache-control'),/no-store/);});
 test('PWA is online-only with no private Cache Storage, manifest standalone',()=>{const m=JSON.parse(readFileSync(new URL('../public/manifest.webmanifest',import.meta.url),'utf8')),sw=readFileSync(new URL('../public/sw.mjs',import.meta.url),'utf8');assert.equal(m.display,'standalone');assert.equal(m.start_url,'/');assert.equal(m.scope,'/');assert.ok(m.icons.some(x=>x.sizes==='192x192'&&x.type==='image/png'));assert.ok(m.icons.some(x=>x.sizes==='512x512'&&x.type==='image/png'));assert.doesNotMatch(sw,/addEventListener\(['"]fetch|caches\./);});
 
@@ -41,3 +41,32 @@ test('POST sign-out clears both access and independent demo session; no cross-or
 test('login throttles a bounded client window and resets after five minutes; no persistent identity',async()=>{let time=Date.UTC(2027,0,1),calls=0;const w=createHosted(async()=>{calls++;throw Error('must not call');},{now:()=>time});const bad=()=>w.fetch(loginRequest({username:'tester',code:'wrong'},{'cf-connecting-ip':'192.0.2.1'}),env);for(let i=0;i<8;i++)assert.equal((await bad()).status,401);const limited=await bad();assert.equal(limited.status,429);assert.equal(limited.headers.get('retry-after'),'300');assert.equal(limited.headers.get('set-cookie'),null);time+=300000;assert.equal((await bad()).status,401);assert.equal(calls,0);});
 
 test('global per-isolate login limit cannot grow unbounded across spoofed distinct synthetic addresses',async()=>{const w=createHosted();for(let i=0;i<128;i++){const r=await w.fetch(loginRequest({username:'tester',code:'wrong'},{'cf-connecting-ip':'192.0.2.'+i}),env);assert.equal(r.status,401);}const r=await w.fetch(loginRequest({username:'tester',code:'wrong'},{'cf-connecting-ip':'192.0.2.250'}),env);assert.equal(r.status,429);});
+
+test('old or delayed demo cookies cannot resurrect a previous access-login session after sign-out and relogin',async()=>{
+ const db=createSqlite(':memory:'),keys=[];let releaseHeld,heldEntered;const entered=new Promise(resolve=>{heldEntered=resolve;});let hold=false;
+ const w=createHosted(async(url,opts)=>{const {p_action:action,p_session:key,p_payload:payload}=JSON.parse(opts.body);keys.push(key);
+  if(hold&&action==='state'){hold=false;heldEntered();await new Promise(resolve=>{releaseHeld=resolve;});}
+  return new Response(JSON.stringify(db.dispatch(action,key,payload)));});
+ const state=(access,cookie='')=>w.fetch(new Request(origin+'/api/state',{headers:{cookie:access+(cookie?'; '+cookie:'')}}),env);
+ const cart=(access,cookie)=>w.fetch(new Request(origin+'/api/cart',{method:'POST',headers:{origin,cookie:access+'; '+cookie,'Content-Type':'application/json','X-Demo-Action':'1'},body:JSON.stringify({productId:'tee-01',quantity:2})}),env);
+ const demoCookie=r=>r.headers.getSetCookie().find(c=>c.startsWith('__Host-demo_store_session=')).split(';')[0];
+ const order=(access,cookie)=>w.fetch(new Request(origin+'/api/orders',{method:'POST',headers:{origin,cookie:access+'; '+cookie,'Content-Type':'application/json','X-Demo-Action':'1'},body:JSON.stringify({requestId:'fixture-bound-order-001'})}),env);
+ try{const accessA=await login(w),firstA=await state(accessA),demoA=demoCookie(firstA),keyA=keys.at(-1);assert.deepEqual((await firstA.json()).cart,[]);
+ assert.equal((await cart(accessA,demoA)).status,200);assert.equal(keys.at(-1),keyA);const placed=await order(accessA,demoA);assert.equal(placed.status,200);const orderA=(await placed.json()).orders[0].id;assert.equal((await cart(accessA,demoA)).status,200);
+ // Simulate a GET begun under A whose resulting cookie reaches the browser after B login.
+ hold=true;const delayed=state(accessA);await entered;
+ const signedOut=await w.fetch(new Request(origin+'/_access/logout',{method:'POST',headers:{origin,cookie:accessA+'; '+demoA,'Content-Type':'application/x-www-form-urlencoded'},body:'confirm=1'}),env);assert.equal(signedOut.status,303);
+ const accessB=await login(w);assert.notEqual(accessA,accessB);
+ const firstB=await state(accessB,demoA),demoB=demoCookie(firstB),keyB=keys.at(-1);assert.notEqual(keyA,keyB);assert.notEqual(demoA,demoB);const freshB=await firstB.json();assert.deepEqual(freshB.cart,[]);assert.deepEqual(freshB.orders,[]);
+ releaseHeld();const lateA=await delayed;assert.equal(demoCookie(lateA),demoA);const old=await lateA.json();assert.deepEqual(old.cart,[{productId:'tee-01',quantity:2}]);assert.equal(old.orders[0].id,orderA);
+ const before=keys.length;const denied=await cart(accessB,demoCookie(lateA));assert.equal(denied.status,401);assert.equal(keys.length,before);assert.equal(denied.headers.get('set-cookie'),null);
+ const recovered=await state(accessB,demoA);assert.equal(demoCookie(recovered),demoB);assert.equal(keys.at(-1),keyB);const current=await recovered.json();assert.deepEqual(current.cart,[]);assert.deepEqual(current.orders,[]);
+ assert.equal((await cart(accessB,demoB)).status,200);assert.equal(keys.at(-1),keyB);
+ // Cookie-less GET within the same verified access login retains *its own* session.
+ const retry=await state(accessB);assert.equal(demoCookie(retry),demoB);assert.deepEqual((await retry.json()).cart,[{productId:'tee-01',quantity:2}]);assert.equal(keys.at(-1),keyB);
+ // Other access login cannot use B's demo cookie either; raw access signature
+ // is not the HMAC-derived demo token or hashed provider session key.
+ const reversed=await state(accessA,demoB);assert.equal(demoCookie(reversed),demoA);assert.equal(keys.at(-1),keyA);
+ assert.notEqual(accessB.split('.').at(-1),demoB.split('=')[1]);assert.notEqual(demoB.split('=')[1],keyB);
+ }finally{releaseHeld?.();db.close();}
+});
