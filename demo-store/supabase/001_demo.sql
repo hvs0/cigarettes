@@ -4,9 +4,14 @@ create schema if not exists demo_store;
 revoke all on schema demo_store from public, anon, authenticated;
 create table if not exists demo_store.sessions (session_key text primary key check(session_key ~ '^[a-f0-9]{64}$'), expires_at timestamptz not null);
 create table if not exists demo_store.products(id text primary key, name text not null, price bigint not null check(price between 0 and 1000000));
--- Refuse to mix catalogue generations; use a fresh isolated demo project.
-do $$begin if exists(select 1 from demo_store.products where id not in ('tee-01','shirt-01','tote-01','denim-01','cap-01','jacket-01')) then raise exception 'Use a fresh fashion demo database; existing catalogue preserved'; end if; end$$;
-insert into demo_store.products(id,name,price) values ('tee-01','Essential Cotton Tee',34900),('shirt-01','Floral Resort Shirt',54900),('tote-01','Everyday Canvas Tote',69900),('denim-01','Straight-Leg Denim',89900),('cap-01','Weekend Cap',44900),('jacket-01','Studio Layer Jacket',129900) on conflict(id) do nothing;
+-- One expected catalogue drives seed and both startup/runtime consistency guards.
+create or replace view demo_store.expected_catalog as
+select v.id,v.name,v.price::bigint as price from (values ('tee-01','Essential Cotton Tee',34900),('shirt-01','Floral Resort Shirt',54900),('tote-01','Everyday Canvas Tote',69900),('denim-01','Straight-Leg Denim',89900),('cap-01','Weekend Cap',44900),('jacket-01','Studio Layer Jacket',129900)) v(id,name,price);
+lock table demo_store.products in share row exclusive mode;
+do $$begin
+ if exists(select 1 from demo_store.products p left join demo_store.expected_catalog e using(id) where e.id is null or p.name is distinct from e.name or p.price is distinct from e.price) then raise exception 'Use a fresh fashion demo database; existing catalogue preserved'; end if;
+end$$;
+insert into demo_store.products(id,name,price) select id,name,price from demo_store.expected_catalog on conflict(id) do nothing;
 create table if not exists demo_store.carts(session_key text not null references demo_store.sessions on delete cascade, product_id text not null references demo_store.products, quantity integer not null check(quantity between 1 and 10),primary key(session_key,product_id));
 create table if not exists demo_store.orders(id uuid primary key default gen_random_uuid(),session_key text not null references demo_store.sessions on delete cascade, request_id text not null check(request_id ~ '^[a-zA-Z0-9_-]{16,80}$'),status integer not null check(status between 0 and 3),total bigint not null check(total>=0),created_at timestamptz not null default now(),updated_at timestamptz not null default now(),unique(session_key,request_id));
 create table if not exists demo_store.order_items(order_id uuid not null references demo_store.orders on delete cascade,product_id text not null references demo_store.products,name text not null,price bigint not null,quantity integer not null check(quantity between 1 and 10),primary key(order_id,product_id));
@@ -23,6 +28,10 @@ declare
   v_quantity integer; v_product text; v_order uuid; v_total bigint; v_status integer; v_prior uuid;
 begin
   if p_session is null or p_session !~ '^[a-f0-9]{64}$' or p_action is null or p_action not in ('state','cart','order','advance') or jsonb_typeof(p_payload) is distinct from 'object' then raise exception 'D400'; end if;
+  -- The same static catalogue must match the authoritative order prices exactly.
+  -- Hold a shared lock through the request so an owner edit cannot race checkout.
+  lock table demo_store.products in share mode;
+  if exists(select 1 from demo_store.products p full join demo_store.expected_catalog e using(id) where p.id is null or e.id is null or p.name is distinct from e.name or p.price is distinct from e.price) then raise exception 'D503'; end if;
   -- Bound concurrent session creation and lock this session before any cart/order mutation.
   if not exists(select 1 from demo_store.sessions where session_key=p_session and expires_at>now()) then
     if p_action<>'state' then raise exception 'D401'; end if;
